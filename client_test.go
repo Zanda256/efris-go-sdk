@@ -1,0 +1,529 @@
+package efris
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+var testAESKey = []byte("0123456789abcdef")
+
+type fakeURA struct {
+	t      *testing.T
+	aesKey []byte
+
+	mu       sync.Mutex
+	calls    []string
+	failHTTP map[string][]int
+	failRet  map[string][]string
+	stall    map[string]time.Duration
+	now      time.Time
+}
+
+func newFakeURA(t *testing.T) *fakeURA {
+	t.Helper()
+	return &fakeURA{
+		t:        t,
+		aesKey:   append([]byte(nil), testAESKey...),
+		failHTTP: map[string][]int{},
+		failRet:  map[string][]string{},
+		stall:    map[string]time.Duration{},
+		now:      time.Date(2026, 12, 30, 18, 0, 0, 0, kampala),
+	}
+}
+
+func (f *fakeURA) count(code string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if c == code {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *fakeURA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	var env Envelope
+	if err := json.Unmarshal(body, &env); err != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	code := env.GlobalInfo.InterfaceCode
+
+	f.mu.Lock()
+	f.calls = append(f.calls, code)
+	stall := f.stall[code]
+	var status int
+	if codes := f.failHTTP[code]; len(codes) > 0 {
+		status = codes[0]
+		f.failHTTP[code] = codes[1:]
+	}
+	var ret string
+	if rets := f.failRet[code]; len(rets) > 0 {
+		ret = rets[0]
+		f.failRet[code] = rets[1:]
+	}
+	aesKey := append([]byte(nil), f.aesKey...)
+	now := f.now
+	f.mu.Unlock()
+
+	if stall > 0 {
+		time.Sleep(stall)
+	}
+	if status != 0 {
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	if ret != "" {
+		writeReturn(w, code, ret, "forced "+ret)
+		return
+	}
+
+	priv := testPrivateKey(f.t)
+	if err := verifyContent(&priv.PublicKey, env.Data.Content, env.Data.Signature); err != nil {
+		writeReturn(w, code, "38", "Signature value is invalid!")
+		return
+	}
+	if env.GlobalInfo.AppID != "AP04" || env.GlobalInfo.TIN == "" || env.GlobalInfo.DeviceNo == "" {
+		writeReturn(w, code, "05", "AppID error")
+		return
+	}
+
+	switch code {
+	case "T101":
+		writePlain(w, code, map[string]string{"currentTime": now.Format("02/01/2006 15:04:05")})
+	case "T104":
+		wrapped, err := wrapAESKey(&priv.PublicKey, aesKey)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writePlain(w, code, map[string]string{"passowrdDes": wrapped, "sign": "test-sign"})
+	case "T119":
+		plain, err := decryptRequest(env, aesKey)
+		if err != nil {
+			writeReturn(w, code, "03", "White box decryption failed")
+			return
+		}
+		var req map[string]string
+		_ = json.Unmarshal(plain, &req)
+		writeEncrypted(w, code, aesKey, map[string]string{
+			"tin":       req["tin"],
+			"legalName": "Test Taxpayer",
+		})
+	case "T109":
+		if _, err := decryptRequest(env, aesKey); err != nil {
+			writeReturn(w, code, "03", "White box decryption failed")
+			return
+		}
+		writeEncrypted(w, code, aesKey, map[string]string{
+			"invoiceNo":    "FDN-1",
+			"antifakeCode": "123",
+		})
+	case "T115":
+		writeEncrypted(w, code, aesKey, map[string]any{"currencyType": []string{"UGX"}})
+	default:
+		writeReturn(w, code, "01", "Interface coding error")
+	}
+}
+
+func decryptRequest(env Envelope, aesKey []byte) ([]byte, error) {
+	if env.Data.Content == "" {
+		return nil, nil
+	}
+	if env.Data.DataDescription.CodeType == codeTypeCipher {
+		return aesDecrypt(aesKey, env.Data.Content)
+	}
+	return base64.StdEncoding.DecodeString(env.Data.Content)
+}
+
+func writePlain(w http.ResponseWriter, code string, payload any) {
+	raw, _ := json.Marshal(payload)
+	writeEnvelope(w, Envelope{
+		Data: Data{
+			Content: encodePlainContent(raw),
+			DataDescription: DataDescription{
+				CodeType: codeTypePlain, EncryptCode: encryptRSA, ZipCode: zipNone,
+			},
+		},
+		GlobalInfo:      GlobalInfo{InterfaceCode: code},
+		ReturnStateInfo: ReturnStateInfo{ReturnCode: "00", ReturnMessage: "SUCCESS"},
+	})
+}
+
+func writeEncrypted(w http.ResponseWriter, code string, aesKey []byte, payload any) {
+	raw, _ := json.Marshal(payload)
+	content, err := aesEncrypt(aesKey, raw)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeEnvelope(w, Envelope{
+		Data: Data{
+			Content: content,
+			DataDescription: DataDescription{
+				CodeType: codeTypeCipher, EncryptCode: encryptAES, ZipCode: zipNone,
+			},
+		},
+		GlobalInfo:      GlobalInfo{InterfaceCode: code},
+		ReturnStateInfo: ReturnStateInfo{ReturnCode: "00", ReturnMessage: "SUCCESS"},
+	})
+}
+
+func writeReturn(w http.ResponseWriter, code, ret, msg string) {
+	writeEnvelope(w, Envelope{
+		GlobalInfo:      GlobalInfo{InterfaceCode: code},
+		ReturnStateInfo: ReturnStateInfo{ReturnCode: ret, ReturnMessage: msg},
+	})
+}
+
+func writeEnvelope(w http.ResponseWriter, env Envelope) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(env)
+}
+
+func testClient(t *testing.T, handler http.Handler, mutate func(*Config)) *Client {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	cfg := Config{
+		Endpoint:   srv.URL,
+		TIN:        "1000000001",
+		DeviceNo:   "DEV-1",
+		PrivateKey: testPrivateKey(t),
+		HTTPClient: srv.Client(),
+		Now: func() time.Time {
+			return time.Date(2026, 12, 30, 18, 0, 0, 0, kampala)
+		},
+	}
+	if mutate != nil {
+		mutate(&cfg)
+	}
+	client, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func TestServerTimeAndAESKey(t *testing.T) {
+	fake := newFakeURA(t)
+	client := testClient(t, fake, nil)
+
+	got, err := client.ServerTime(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(2026, 12, 30, 18, 0, 0, 0, kampala)
+	if !got.Equal(want) {
+		t.Fatalf("server time = %v, want %v", got, want)
+	}
+	if err := client.RefreshAESKey(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(client.currentAESKey(), testAESKey) {
+		t.Fatal("cached AES key mismatch")
+	}
+	if fake.count("T101") != 1 || fake.count("T104") != 1 {
+		t.Fatalf("calls T101=%d T104=%d", fake.count("T101"), fake.count("T104"))
+	}
+}
+
+func TestCallEncryptsAndDecodes(t *testing.T) {
+	fake := newFakeURA(t)
+	client := testClient(t, fake, nil)
+
+	raw, err := client.Call(context.Background(), "T119", map[string]string{"tin": "1000000002"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["legalName"] != "Test Taxpayer" || got["tin"] != "1000000002" {
+		t.Fatalf("response = %#v", got)
+	}
+	if fake.count("T101") != 1 || fake.count("T104") != 1 || fake.count("T119") != 1 {
+		t.Fatalf("unexpected call counts T101=%d T104=%d T119=%d", fake.count("T101"), fake.count("T104"), fake.count("T119"))
+	}
+}
+
+func TestCallPlainRequestEncryptedResponse(t *testing.T) {
+	fake := newFakeURA(t)
+	client := testClient(t, fake, nil)
+	raw, err := client.Call(context.Background(), "T115", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte("UGX")) {
+		t.Fatalf("T115 response = %s", raw)
+	}
+}
+
+func TestReturnErrorIsSeparateFromTransport(t *testing.T) {
+	fake := newFakeURA(t)
+	fake.failRet["T119"] = []string{"28"}
+	client := testClient(t, fake, nil)
+
+	_, err := client.Call(context.Background(), "T119", map[string]string{"tin": "1"})
+	var ret *ReturnError
+	if !errors.As(err, &ret) {
+		t.Fatalf("error type = %T, want ReturnError: %v", err, err)
+	}
+	if ret.Code != "28" {
+		t.Fatalf("code = %s", ret.Code)
+	}
+	var te *TransportError
+	if errors.As(err, &te) {
+		t.Fatal("business return code was classified as transport")
+	}
+}
+
+func TestHTTPErrorIsTransport(t *testing.T) {
+	fake := newFakeURA(t)
+	fake.failHTTP["T101"] = []int{http.StatusBadRequest}
+	client := testClient(t, fake, func(cfg *Config) { cfg.MaxRetries = -1 })
+
+	_, err := client.ServerTime(context.Background())
+	var te *TransportError
+	if !errors.As(err, &te) {
+		t.Fatalf("error type = %T, want TransportError: %v", err, err)
+	}
+	if te.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d", te.StatusCode)
+	}
+}
+
+func TestRetryHTTP5xx(t *testing.T) {
+	fake := newFakeURA(t)
+	fake.failHTTP["T119"] = []int{http.StatusServiceUnavailable}
+	client := testClient(t, fake, nil)
+
+	raw, err := client.Call(context.Background(), "T119", map[string]string{"tin": "1000000002"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte("Test Taxpayer")) {
+		t.Fatalf("response = %s", raw)
+	}
+	if fake.count("T119") != 2 {
+		t.Fatalf("T119 calls = %d, want 2", fake.count("T119"))
+	}
+}
+
+type timeoutOnce struct {
+	base http.RoundTripper
+	code string
+	mu   sync.Mutex
+	seen int
+}
+
+func (t *timeoutOnce) RoundTrip(req *http.Request) (*http.Response, error) {
+	body, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	_ = req.Body.Close()
+	req.Body = io.NopCloser(bytes.NewReader(body))
+
+	var env Envelope
+	_ = json.Unmarshal(body, &env)
+	if env.GlobalInfo.InterfaceCode == t.code {
+		t.mu.Lock()
+		t.seen++
+		n := t.seen
+		t.mu.Unlock()
+		if n == 1 {
+			return nil, timeoutError{}
+		}
+	}
+	return t.base.RoundTrip(req)
+}
+
+type timeoutError struct{}
+
+func (timeoutError) Error() string   { return "i/o timeout" }
+func (timeoutError) Timeout() bool   { return true }
+func (timeoutError) Temporary() bool { return true }
+
+func TestRetryTimeout(t *testing.T) {
+	fake := newFakeURA(t)
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	tripper := &timeoutOnce{base: srv.Client().Transport, code: "T119"}
+	client, err := New(Config{
+		Endpoint:   srv.URL,
+		TIN:        "1000000001",
+		DeviceNo:   "DEV-1",
+		PrivateKey: testPrivateKey(t),
+		HTTPClient: &http.Client{Transport: tripper},
+		MaxRetries: 1,
+		Now: func() time.Time {
+			return time.Date(2026, 12, 30, 18, 0, 0, 0, kampala)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := client.Call(context.Background(), "T119", map[string]string{"tin": "1000000002"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte("Test Taxpayer")) {
+		t.Fatalf("response = %s", raw)
+	}
+	if tripper.seen != 2 {
+		t.Fatalf("T119 attempts = %d, want 2", tripper.seen)
+	}
+}
+
+func TestInvoiceUploadDoesNotRetryTimeout(t *testing.T) {
+	fake := newFakeURA(t)
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	tripper := &timeoutOnce{base: srv.Client().Transport, code: "T109"}
+	client, err := New(Config{
+		Endpoint:   srv.URL,
+		TIN:        "1000000001",
+		DeviceNo:   "DEV-1",
+		PrivateKey: testPrivateKey(t),
+		HTTPClient: &http.Client{Transport: tripper},
+		Now: func() time.Time {
+			return time.Date(2026, 12, 30, 18, 0, 0, 0, kampala)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.Call(context.Background(), "T109", map[string]string{"referenceNo": "INV-1"})
+	var te *TransportError
+	if !errors.As(err, &te) || !te.Timeout() {
+		t.Fatalf("error = %v, want timeout TransportError", err)
+	}
+	if tripper.seen != 1 {
+		t.Fatalf("T109 attempts = %d, want 1", tripper.seen)
+	}
+}
+
+func TestRefreshOnExpiredAESKey(t *testing.T) {
+	for _, code := range []string{"401", "402"} {
+		t.Run(code, func(t *testing.T) {
+			fake := newFakeURA(t)
+			fake.failRet["T119"] = []string{code}
+			client := testClient(t, fake, nil)
+
+			raw, err := client.Call(context.Background(), "T119", map[string]string{"tin": "1000000002"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(raw, []byte("Test Taxpayer")) {
+				t.Fatalf("response = %s", raw)
+			}
+			if fake.count("T104") != 2 {
+				t.Fatalf("T104 calls = %d, want 2", fake.count("T104"))
+			}
+			if fake.count("T119") != 2 {
+				t.Fatalf("T119 calls = %d, want 2", fake.count("T119"))
+			}
+		})
+	}
+}
+
+func TestInvoiceUploadRetriesAfterKeyRefresh(t *testing.T) {
+	fake := newFakeURA(t)
+	fake.failRet["T109"] = []string{"402"}
+	client := testClient(t, fake, nil)
+
+	raw, err := client.Call(context.Background(), "T109", map[string]string{"referenceNo": "INV-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte("FDN-1")) {
+		t.Fatalf("response = %s", raw)
+	}
+	if fake.count("T109") != 2 || fake.count("T104") != 2 {
+		t.Fatalf("T109=%d T104=%d", fake.count("T109"), fake.count("T104"))
+	}
+}
+
+func TestLogsRedactSecretsByDefault(t *testing.T) {
+	fake := newFakeURA(t)
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	client := testClient(t, fake, func(cfg *Config) {
+		cfg.Logger = logger
+	})
+	if _, err := client.Call(context.Background(), "T119", map[string]string{"tin": "1000000002"}); err != nil {
+		t.Fatal(err)
+	}
+	logged := buf.String()
+	if strings.Contains(logged, string(testAESKey)) {
+		t.Fatal("AES key was logged")
+	}
+	if strings.Contains(logged, "Test Taxpayer") || strings.Contains(logged, "1000000002") {
+		t.Fatal("decrypted payload was logged")
+	}
+	if strings.Contains(logged, "BEGIN PRIVATE KEY") {
+		t.Fatal("private key was logged")
+	}
+}
+
+func TestDebugLogsPayloadWhenOptedIn(t *testing.T) {
+	fake := newFakeURA(t)
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	client := testClient(t, fake, func(cfg *Config) {
+		cfg.Logger = logger
+		cfg.Debug = true
+	})
+	if _, err := client.Call(context.Background(), "T119", map[string]string{"tin": "1000000002"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "Test Taxpayer") {
+		t.Fatalf("debug log missing payload: %s", buf.String())
+	}
+	if strings.Contains(buf.String(), string(testAESKey)) {
+		t.Fatal("AES key was logged even in debug mode")
+	}
+}
+
+func TestContextCancel(t *testing.T) {
+	fake := newFakeURA(t)
+	fake.stall["T101"] = 200 * time.Millisecond
+	client := testClient(t, fake, func(cfg *Config) { cfg.MaxRetries = -1 })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err := client.ServerTime(ctx)
+	var te *TransportError
+	if !errors.As(err, &te) {
+		t.Fatalf("error = %v, want TransportError", err)
+	}
+}
+
+func TestNewValidatesConfig(t *testing.T) {
+	if _, err := New(Config{}); err == nil {
+		t.Fatal("expected validation error")
+	}
+}
