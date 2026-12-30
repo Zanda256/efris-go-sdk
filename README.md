@@ -20,7 +20,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
+	"time"
 
 	efris "github.com/Zanda256/efris-go-sdk"
 )
@@ -36,10 +38,11 @@ func main() {
 	}
 
 	client, err := efris.New(efris.Config{
-		Endpoint:   efris.TestEndpoint,
+		Endpoint:   efris.TestEndpoint, // or efris.ProductionEndpoint
 		TIN:        "1000000001",
 		DeviceNo:   "TCS00000000000000000",
 		PrivateKey: key,
+		HTTPClient: &http.Client{Timeout: 30 * time.Second},
 	})
 	if err != nil {
 		panic(err)
@@ -59,6 +62,8 @@ func main() {
 	fmt.Println(string(raw))
 }
 ```
+
+`New` requires `Config.Endpoint` and `Config.HTTPClient`. The package exports `TestEndpoint` and `ProductionEndpoint` as URL values, but the client does not choose an environment or build an HTTP client. Pass the URL you want, and pass an `http.Client` whose timeout, transport, and TLS settings you control.
 
 `Call` fetches and caches the T104 AES key when the interface needs it. `RefreshAESKey` forces a refresh. The AES key is treated as valid for 23 hours, matching URA's 24-hour key life with a refresh margin.
 

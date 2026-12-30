@@ -523,7 +523,62 @@ func TestContextCancel(t *testing.T) {
 }
 
 func TestNewValidatesConfig(t *testing.T) {
-	if _, err := New(Config{}); err == nil {
-		t.Fatal("expected validation error")
+	base := Config{
+		Endpoint:   "https://example.test/efris",
+		TIN:        "1000000001",
+		DeviceNo:   "DEV-1",
+		PrivateKey: testPrivateKey(t),
+		HTTPClient: http.DefaultClient,
 	}
+	if _, err := New(base); err != nil {
+		t.Fatal(err)
+	}
+
+	missingEndpoint := base
+	missingEndpoint.Endpoint = ""
+	if _, err := New(missingEndpoint); err == nil {
+		t.Fatal("expected missing Endpoint to fail")
+	}
+
+	missingClient := base
+	missingClient.HTTPClient = nil
+	if _, err := New(missingClient); err == nil {
+		t.Fatal("expected missing HTTPClient to fail")
+	}
+}
+
+func TestNewUsesConfiguredHTTPClient(t *testing.T) {
+	fake := newFakeURA(t)
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	var calls int
+	client, err := New(Config{
+		Endpoint:   srv.URL,
+		TIN:        "1000000001",
+		DeviceNo:   "DEV-1",
+		PrivateKey: testPrivateKey(t),
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			calls++
+			return srv.Client().Transport.RoundTrip(req)
+		})},
+		Now: func() time.Time {
+			return time.Date(2026, 12, 30, 18, 0, 0, 0, kampala)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.ServerTime(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("configured transport calls = %d, want 1", calls)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }

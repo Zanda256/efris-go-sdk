@@ -36,12 +36,14 @@ const (
 	defaultLatitude  = "0.347596"
 	defaultRetries   = 2
 	aesKeyTTL        = 23 * time.Hour
-	defaultTimeout   = 30 * time.Second
 )
 
 var kampala = time.FixedZone("EAT", 3*60*60)
 
-// Config constructs a Client. TIN, DeviceNo, and PrivateKey are required.
+// Config constructs a Client. Endpoint, TIN, DeviceNo, PrivateKey, and
+// HTTPClient are required. Endpoint is the full getInformation URL; callers
+// may pass TestEndpoint or ProductionEndpoint. HTTPClient is used as given,
+// so timeouts, transport, and TLS stay under the caller's control.
 type Config struct {
 	Endpoint   string
 	TIN        string
@@ -97,8 +99,11 @@ func New(cfg Config) (*Client, error) {
 	if cfg.PrivateKey == nil {
 		return nil, errors.New("efris: PrivateKey is required")
 	}
-	if cfg.Endpoint == "" {
-		cfg.Endpoint = TestEndpoint
+	if strings.TrimSpace(cfg.Endpoint) == "" {
+		return nil, errors.New("efris: Endpoint is required")
+	}
+	if cfg.HTTPClient == nil {
+		return nil, errors.New("efris: HTTPClient is required")
 	}
 	if cfg.AppID == "" {
 		cfg.AppID = defaultAppID
@@ -118,10 +123,6 @@ func New(cfg Config) (*Client, error) {
 	if cfg.Latitude == "" {
 		cfg.Latitude = defaultLatitude
 	}
-	httpClient := cfg.HTTPClient
-	if httpClient == nil {
-		httpClient = &http.Client{Timeout: defaultTimeout}
-	}
 	now := cfg.Now
 	if now == nil {
 		now = time.Now
@@ -134,7 +135,7 @@ func New(cfg Config) (*Client, error) {
 	}
 	return &Client{
 		cfg:    cfg,
-		http:   httpClient,
+		http:   cfg.HTTPClient,
 		log:    cfg.Logger,
 		now:    now,
 		retryN: retries,
