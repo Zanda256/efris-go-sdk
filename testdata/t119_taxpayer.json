@@ -1,0 +1,14 @@
+{
+  "taxpayer": {
+    "address": "Kampala",
+    "businessName": "Test Taxpayer",
+    "contactEmail": "buyer@example.test",
+    "contactNumber": "256700000000",
+    "governmentTIN": "0",
+    "legalName": "Test Taxpayer",
+    "ninBrn": "8000000001",
+    "taxpayerStatus": "101",
+    "taxpayerType": "202",
+    "tin": "1000000002"
+  }
+}

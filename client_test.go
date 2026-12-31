@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -22,23 +23,29 @@ type fakeURA struct {
 	t      *testing.T
 	aesKey []byte
 
-	mu       sync.Mutex
-	calls    []string
-	failHTTP map[string][]int
-	failRet  map[string][]string
-	stall    map[string]time.Duration
-	now      time.Time
+	mu           sync.Mutex
+	calls        []string
+	failHTTP     map[string][]int
+	failRet      map[string][]string
+	stall        map[string]time.Duration
+	now          time.Time
+	lastEnv      map[string]Envelope
+	lastTaxpayer map[string]string
+	gzipT115     bool
 }
 
 func newFakeURA(t *testing.T) *fakeURA {
 	t.Helper()
 	return &fakeURA{
-		t:        t,
-		aesKey:   append([]byte(nil), testAESKey...),
-		failHTTP: map[string][]int{},
-		failRet:  map[string][]string{},
-		stall:    map[string]time.Duration{},
-		now:      time.Date(2026, 12, 30, 18, 0, 0, 0, kampala),
+		t:            t,
+		aesKey:       append([]byte(nil), testAESKey...),
+		failHTTP:     map[string][]int{},
+		failRet:      map[string][]string{},
+		stall:        map[string]time.Duration{},
+		now:          time.Date(2026, 12, 30, 18, 0, 0, 0, kampala),
+		lastEnv:      map[string]Envelope{},
+		lastTaxpayer: map[string]string{},
+		gzipT115:     true,
 	}
 }
 
@@ -69,6 +76,8 @@ func (f *fakeURA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	f.mu.Lock()
 	f.calls = append(f.calls, code)
+	f.lastEnv[code] = env
+	f.lastTaxpayer[code] = env.GlobalInfo.TaxpayerID
 	stall := f.stall[code]
 	var status int
 	if codes := f.failHTTP[code]; len(codes) > 0 {
@@ -109,6 +118,12 @@ func (f *fakeURA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch code {
 	case "T101":
 		writePlain(w, code, map[string]string{"currentTime": now.Format("02/01/2006 15:04:05")})
+	case "T103":
+		if env.Data.DataDescription.CodeType != codeTypePlain {
+			writeReturn(w, code, "03", "T103 request must be unencrypted")
+			return
+		}
+		writeEncrypted(w, code, aesKey, json.RawMessage(mustFixture(f.t, "testdata/t103_login.json")))
 	case "T104":
 		wrapped, err := wrapAESKey(&priv.PublicKey, aesKey)
 		if err != nil {
@@ -122,12 +137,22 @@ func (f *fakeURA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeReturn(w, code, "03", "White box decryption failed")
 			return
 		}
-		var req map[string]string
+		var req TaxpayerQuery
 		_ = json.Unmarshal(plain, &req)
-		writeEncrypted(w, code, aesKey, map[string]string{
-			"tin":       req["tin"],
-			"legalName": "Test Taxpayer",
-		})
+		if req.TIN == "" && req.NINBRN == "" {
+			writeReturn(w, code, "1572", "'tin' and 'ninBrn' cannot be empty at the same time!")
+			return
+		}
+		raw := mustFixture(f.t, "testdata/t119_taxpayer.json")
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if taxpayer, ok := body["taxpayer"].(map[string]any); ok && req.TIN != "" {
+			taxpayer["tin"] = req.TIN
+		}
+		writeEncrypted(w, code, aesKey, body)
 	case "T109":
 		if _, err := decryptRequest(env, aesKey); err != nil {
 			writeReturn(w, code, "03", "White box decryption failed")
@@ -138,7 +163,19 @@ func (f *fakeURA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"antifakeCode": "123",
 		})
 	case "T115":
-		writeEncrypted(w, code, aesKey, map[string]any{"currencyType": []string{"UGX"}})
+		if env.Data.DataDescription.CodeType != codeTypePlain {
+			writeReturn(w, code, "03", "T115 request must be unencrypted")
+			return
+		}
+		payload := json.RawMessage(mustFixture(f.t, "testdata/t115_dictionary.json"))
+		f.mu.Lock()
+		gzip := f.gzipT115
+		f.mu.Unlock()
+		if gzip {
+			writeEncryptedGzip(w, code, aesKey, payload)
+			return
+		}
+		writeEncrypted(w, code, aesKey, payload)
 	default:
 		writeReturn(w, code, "01", "Interface coding error")
 	}
@@ -169,22 +206,81 @@ func writePlain(w http.ResponseWriter, code string, payload any) {
 }
 
 func writeEncrypted(w http.ResponseWriter, code string, aesKey []byte, payload any) {
-	raw, _ := json.Marshal(payload)
+	writeEncryptedBody(w, code, aesKey, payload, false)
+}
+
+func writeEncryptedGzip(w http.ResponseWriter, code string, aesKey []byte, payload any) {
+	writeEncryptedBody(w, code, aesKey, payload, true)
+}
+
+func writeEncryptedBody(w http.ResponseWriter, code string, aesKey []byte, payload any, gzip bool) {
+	raw, err := marshalFixture(payload)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	content, err := aesEncrypt(aesKey, raw)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	zipCode := zipNone
+	if gzip {
+		cipherBytes, err := base64.StdEncoding.DecodeString(content)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		zipped, err := gzipBytes(cipherBytes)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		content = base64.StdEncoding.EncodeToString(zipped)
+		zipCode = zipGzip
+	}
 	writeEnvelope(w, Envelope{
 		Data: Data{
 			Content: content,
 			DataDescription: DataDescription{
-				CodeType: codeTypeCipher, EncryptCode: encryptAES, ZipCode: zipNone,
+				CodeType: codeTypeCipher, EncryptCode: encryptAES, ZipCode: zipCode,
 			},
 		},
 		GlobalInfo:      GlobalInfo{InterfaceCode: code},
 		ReturnStateInfo: ReturnStateInfo{ReturnCode: "00", ReturnMessage: "SUCCESS"},
 	})
+}
+
+func marshalFixture(payload any) ([]byte, error) {
+	switch v := payload.(type) {
+	case json.RawMessage:
+		return v, nil
+	case []byte:
+		return v, nil
+	default:
+		return json.Marshal(payload)
+	}
+}
+
+func mustFixture(t *testing.T, path string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("fixture %s: %v", path, err)
+	}
+	return raw
+}
+
+func (f *fakeURA) envelope(code string) Envelope {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastEnv[code]
+}
+
+func (f *fakeURA) taxpayerID(code string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastTaxpayer[code]
 }
 
 func writeReturn(w http.ResponseWriter, code, ret, msg string) {
@@ -254,11 +350,13 @@ func TestCallEncryptsAndDecodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got map[string]string
+	var got struct {
+		Taxpayer map[string]string `json:"taxpayer"`
+	}
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["legalName"] != "Test Taxpayer" || got["tin"] != "1000000002" {
+	if got.Taxpayer["legalName"] != "Test Taxpayer" || got.Taxpayer["tin"] != "1000000002" {
 		t.Fatalf("response = %#v", got)
 	}
 	if fake.count("T101") != 1 || fake.count("T104") != 1 || fake.count("T119") != 1 {

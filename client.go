@@ -81,11 +81,17 @@ type Client struct {
 	now    func() time.Time
 	retryN int
 
+	// Dictionary reads URA system dictionaries. Methods reuse Call.
+	Dictionary *DictionaryService
+	// Lookups reads taxpayer and related registration data. Methods reuse Call.
+	Lookups *LookupService
+
 	mu          sync.Mutex
 	aesKey      []byte
 	aesFetched  time.Time
 	clockOffset time.Duration
 	clockSynced bool
+	taxpayerID  string
 }
 
 // New validates cfg and returns a Client.
@@ -133,13 +139,17 @@ func New(cfg Config) (*Client, error) {
 	} else if cfg.MaxRetries > 0 {
 		retries = cfg.MaxRetries
 	}
-	return &Client{
-		cfg:    cfg,
-		http:   cfg.HTTPClient,
-		log:    cfg.Logger,
-		now:    now,
-		retryN: retries,
-	}, nil
+	c := &Client{
+		cfg:        cfg,
+		http:       cfg.HTTPClient,
+		log:        cfg.Logger,
+		now:        now,
+		retryN:     retries,
+		taxpayerID: cfg.TaxpayerID,
+	}
+	c.Dictionary = &DictionaryService{client: c}
+	c.Lookups = &LookupService{client: c}
+	return c, nil
 }
 
 // ServerTime calls T101 and returns the URA server time in Uganda (UTC+3).
@@ -351,7 +361,7 @@ func (c *Client) buildEnvelope(code string, payload []byte) (*Envelope, error) {
 			DeviceNo:       c.cfg.DeviceNo,
 			TIN:            c.cfg.TIN,
 			BRN:            c.cfg.BRN,
-			TaxpayerID:     c.cfg.TaxpayerID,
+			TaxpayerID:     c.currentTaxpayerID(),
 			Longitude:      c.cfg.Longitude,
 			Latitude:       c.cfg.Latitude,
 			AgentType:      "0",
@@ -400,6 +410,25 @@ func (c *Client) refreshAESKey(ctx context.Context) error {
 	c.mu.Unlock()
 	c.debug("aes key refreshed", "interface", "T104", "keyBytes", len(key))
 	return nil
+}
+
+func (c *Client) currentTaxpayerID() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.taxpayerID == "" {
+		return defaultTaxpayer
+	}
+	return c.taxpayerID
+}
+
+func (c *Client) setTaxpayerID(id string) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return
+	}
+	c.mu.Lock()
+	c.taxpayerID = id
+	c.mu.Unlock()
 }
 
 func (c *Client) currentAESKey() []byte {

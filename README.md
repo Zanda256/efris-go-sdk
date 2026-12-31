@@ -2,7 +2,7 @@
 
 Go client for the Uganda Revenue Authority Electronic Fiscal Receipting and Invoicing Solution (EFRIS) system-to-system API.
 
-This module implements the first transport slice: request envelope, signing, AES/RSA codec, T101 server time, T104 AES key setup and refresh, and a generic `Call` for other interface codes. Typed invoice, goods, credit-note, and stock APIs are not included yet.
+This module implements the transport slice and the first setup and lookup calls: request envelope, signing, AES/RSA codec, T101 server time, T104 AES key setup and refresh, T103 login, T115 dictionary, T119 taxpayer lookup, and a generic `Call` for other interface codes. Typed invoice, goods, credit-note, and stock APIs are not included yet.
 
 Compatibility is pinned to URA **API Documentation (for system to system users) version 24.0.1**.
 
@@ -55,17 +55,33 @@ func main() {
 	}
 	fmt.Println(serverTime)
 
-	raw, err := client.Call(ctx, "T119", map[string]string{"tin": "1000000002"})
+	login, err := client.Login(ctx) // T103
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(string(raw))
+	fmt.Println(login.Taxpayer.LegalName, login.DictionaryVersion)
+
+	dict, err := client.Dictionary.Get(ctx) // T115
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(dict.CurrencyType)
+
+	taxpayer, err := client.Lookups.Taxpayer(ctx, efris.TaxpayerQuery{TIN: "1000000002"}) // T119
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(taxpayer.LegalName)
 }
 ```
 
 `New` requires `Config.Endpoint` and `Config.HTTPClient`. The package exports `TestEndpoint` and `ProductionEndpoint` as URL values, but the client does not choose an environment or build an HTTP client. Pass the URL you want, and pass an `http.Client` whose timeout, transport, and TLS settings you control.
 
 `Call` fetches and caches the T104 AES key when the interface needs it. `RefreshAESKey` forces a refresh. The AES key is treated as valid for 23 hours, matching URA's 24-hour key life with a refresh margin.
+
+URA's direct-mode order is T101, T104, T103, then T115. `ServerTime` and `RefreshAESKey` already cover T101 and T104. `Login` is the remaining setup call: it returns the signed-in taxpayer, device limits, and dictionary versions, and later envelopes send the taxpayer id from that response. URA marks T103 as optional for later transactions. `Dictionary.Get` returns currencies, units, payment modes, and the other T115 lists. `Lookups.Taxpayer` queries a TIN or NIN/BRN. Public methods are grouped by that job; interface codes stay in these docs, logs, and errors.
+
+`Call` remains available for interface codes that do not yet have a typed method.
 
 ## Protocol notes
 
@@ -92,4 +108,4 @@ The client never logs the private key or AES key. Decrypted payloads are logged 
 go test ./...
 ```
 
-Tests use a fake HTTP transport and a fixed RSA key. They do not call the live URA endpoint.
+Tests use a fake HTTP transport, a fixed RSA key, and JSON fixtures under `testdata/`. They do not call the live URA endpoint.
