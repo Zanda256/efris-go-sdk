@@ -159,6 +159,9 @@ func TestFixturesAreValidJSON(t *testing.T) {
 		"testdata/t103_login.json",
 		"testdata/t115_dictionary.json",
 		"testdata/t119_taxpayer.json",
+		"testdata/t127_goods.json",
+		"testdata/t130_upload.json",
+		"testdata/t144_goods_units.json",
 	} {
 		raw, err := os.ReadFile(path)
 		if err != nil {

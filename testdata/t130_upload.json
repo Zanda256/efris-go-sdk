@@ -1,0 +1,20 @@
+[
+  {
+    "operationType": "101",
+    "goodsName": "Test Apple",
+    "goodsCode": "ITEM001",
+    "measureUnit": "101",
+    "unitPrice": "1000.00",
+    "currency": "101",
+    "commodityCategoryId": "10111301",
+    "haveExciseTax": "102",
+    "description": "catalogue item",
+    "stockPrewarning": "10",
+    "havePieceUnit": "102",
+    "haveOtherUnit": "102",
+    "goodsTypeCode": "101",
+    "haveCustomsUnit": "102",
+    "returnCode": "00",
+    "returnMessage": "SUCCESS"
+  }
+]

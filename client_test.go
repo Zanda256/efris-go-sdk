@@ -162,6 +162,64 @@ func (f *fakeURA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"invoiceNo":    "FDN-1",
 			"antifakeCode": "123",
 		})
+	case "T127":
+		plain, err := decryptRequest(env, aesKey)
+		if err != nil {
+			writeReturn(w, code, "03", "White box decryption failed")
+			return
+		}
+		var req GoodsQuery
+		_ = json.Unmarshal(plain, &req)
+		if req.PageNo == "" || req.PageSize == "" {
+			writeReturn(w, code, "08", "Data content cannot be empty")
+			return
+		}
+		writeEncrypted(w, code, aesKey, json.RawMessage(mustFixture(f.t, "testdata/t127_goods.json")))
+	case "T130":
+		plain, err := decryptRequest(env, aesKey)
+		if err != nil {
+			writeReturn(w, code, "03", "White box decryption failed")
+			return
+		}
+		var req []Goods
+		if err := json.Unmarshal(plain, &req); err != nil || len(req) == 0 {
+			writeReturn(w, code, "08", "Data content cannot be empty")
+			return
+		}
+		if req[0].GoodsCode == "EMPTY" {
+			writeEncrypted(w, code, aesKey, json.RawMessage([]byte{}))
+			return
+		}
+		if req[0].GoodsCode == "FAILITEM" {
+			failed := json.RawMessage(`[{"operationType":"101","goodsName":"Test Apple","goodsCode":"FAILITEM","measureUnit":"101","unitPrice":"1000.00","currency":"101","commodityCategoryId":"10111301","haveExciseTax":"102","returnCode":"602","returnMessage":"goodsCode already exists"}]`)
+			writeEncrypted(w, code, aesKey, failed)
+			return
+		}
+		raw := mustFixture(f.t, "testdata/t130_upload.json")
+		var body []map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if len(body) > 0 {
+			body[0]["operationType"] = req[0].OperationType
+			body[0]["goodsCode"] = req[0].GoodsCode
+			body[0]["goodsName"] = req[0].GoodsName
+		}
+		writeEncrypted(w, code, aesKey, body)
+	case "T144":
+		plain, err := decryptRequest(env, aesKey)
+		if err != nil {
+			writeReturn(w, code, "03", "White box decryption failed")
+			return
+		}
+		var req GoodsByCodeQuery
+		_ = json.Unmarshal(plain, &req)
+		if strings.TrimSpace(req.GoodsCode) == "" {
+			writeReturn(w, code, "600", "GoodsCode cannot be empty")
+			return
+		}
+		writeEncrypted(w, code, aesKey, json.RawMessage(mustFixture(f.t, "testdata/t144_goods_units.json")))
 	case "T115":
 		if env.Data.DataDescription.CodeType != codeTypePlain {
 			writeReturn(w, code, "03", "T115 request must be unencrypted")

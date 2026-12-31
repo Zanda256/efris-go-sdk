@@ -1,0 +1,48 @@
+{
+  "page": {
+    "pageNo": "1",
+    "pageSize": "10",
+    "totalSize": "1",
+    "pageCount": "1"
+  },
+  "records": [
+    {
+      "id": "000023",
+      "goodsName": "Test Apple",
+      "goodsCode": "ITEM001",
+      "measureUnit": "101",
+      "unitPrice": "1000.00",
+      "currency": "101",
+      "stock": "12",
+      "stockPrewarning": "10",
+      "source": "102",
+      "statusCode": "101",
+      "commodityCategoryCode": "10111301",
+      "commodityCategoryName": "Apples",
+      "taxRate": "0.18",
+      "isZeroRate": "102",
+      "isExempt": "102",
+      "haveExciseTax": "102",
+      "exciseDutyCode": "",
+      "exciseDutyName": "",
+      "exciseRate": "",
+      "pack": "1",
+      "stick": "1",
+      "remarks": "catalogue item",
+      "packageScaledValue": "",
+      "pieceScaledValue": "",
+      "pieceMeasureUnit": "",
+      "havePieceUnit": "102",
+      "pieceUnitPrice": "",
+      "exclusion": "2",
+      "haveOtherUnit": "102",
+      "serviceMark": "102",
+      "goodsTypeCode": "101",
+      "updateDateStr": "2026-12-30 18:00:00",
+      "tankNo": "",
+      "haveCustomsUnit": "102",
+      "customsUnitList": [],
+      "goodsOtherUnits": []
+    }
+  ]
+}

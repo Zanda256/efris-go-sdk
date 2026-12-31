@@ -1,0 +1,18 @@
+[
+  {
+    "goodsCode": "ITEM001",
+    "measureUnit": "101",
+    "havePieceUnit": "101",
+    "pieceMeasureUnit": "102",
+    "haveOtherUnit": "101",
+    "packageScaledValue": "1",
+    "pieceScaledValue": "500",
+    "goodsOtherUnits": [
+      {
+        "otherUnit": "AF",
+        "otherScaled": "1000",
+        "packageScaled": "1"
+      }
+    ]
+  }
+]
