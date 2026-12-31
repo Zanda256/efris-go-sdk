@@ -85,6 +85,8 @@ type Client struct {
 	Dictionary *DictionaryService
 	// Lookups reads taxpayer and related registration data. Methods reuse Call.
 	Lookups *LookupService
+	// Goods registers, updates, and looks up catalogue items. Methods reuse Call.
+	Goods *GoodsService
 
 	mu          sync.Mutex
 	aesKey      []byte
@@ -149,6 +151,7 @@ func New(cfg Config) (*Client, error) {
 	}
 	c.Dictionary = &DictionaryService{client: c}
 	c.Lookups = &LookupService{client: c}
+	c.Goods = &GoodsService{client: c}
 	return c, nil
 }
 

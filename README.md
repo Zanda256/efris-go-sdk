@@ -2,7 +2,7 @@
 
 Go client for the Uganda Revenue Authority Electronic Fiscal Receipting and Invoicing Solution (EFRIS) system-to-system API.
 
-This module implements the transport slice and the first setup and lookup calls: request envelope, signing, AES/RSA codec, T101 server time, T104 AES key setup and refresh, T103 login, T115 dictionary, T119 taxpayer lookup, and a generic `Call` for other interface codes. Typed invoice, goods, credit-note, and stock APIs are not included yet.
+This module implements the transport slice, setup and lookup calls, and the goods catalogue: request envelope, signing, AES/RSA codec, T101 server time, T104 AES key setup and refresh, T103 login, T115 dictionary, T119 taxpayer lookup, T130 goods registration and update, T127 goods inquiry, T144 goods lookup by code, and a generic `Call` for other interface codes. Typed invoice, credit-note, and stock APIs are not included yet.
 
 Compatibility is pinned to URA **API Documentation (for system to system users) version 24.0.1**.
 
@@ -72,6 +72,33 @@ func main() {
 		panic(err)
 	}
 	fmt.Println(taxpayer.LegalName)
+
+	if _, err := client.Goods.Register(ctx, []efris.Goods{{
+		GoodsName:           "Test Apple",
+		GoodsCode:           "ITEM001",
+		MeasureUnit:         "101",
+		UnitPrice:           "1000.00",
+		Currency:            "101",
+		CommodityCategoryID: "10111301",
+		HaveExciseTax:       "102",
+		HavePieceUnit:       "102",
+		HaveCustomsUnit:     "102",
+		StockPrewarning:     "10",
+	}}); err != nil { // T130
+		panic(err)
+	}
+
+	page, err := client.Goods.List(ctx, efris.GoodsQuery{PageNo: "1", PageSize: "10"}) // T127
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(page.Records[0].GoodsCode, page.Records[0].MeasureUnit)
+
+	units, err := client.Goods.ByCode(ctx, efris.GoodsByCodeQuery{GoodsCode: "ITEM001"}) // T144
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(units[0].MeasureUnit)
 }
 ```
 
@@ -80,6 +107,8 @@ func main() {
 `Call` fetches and caches the T104 AES key when the interface needs it. `RefreshAESKey` forces a refresh. The AES key is treated as valid for 23 hours, matching URA's 24-hour key life with a refresh margin.
 
 URA's direct-mode order is T101, T104, T103, then T115. `ServerTime` and `RefreshAESKey` already cover T101 and T104. `Login` is the remaining setup call: it returns the signed-in taxpayer, device limits, and dictionary versions, and later envelopes send the taxpayer id from that response. URA marks T103 as optional for later transactions. `Dictionary.Get` returns currencies, units, payment modes, and the other T115 lists. `Lookups.Taxpayer` queries a TIN or NIN/BRN. Public methods are grouped by that job; interface codes stay in these docs, logs, and errors.
+
+`Goods.Register` and `Goods.Update` upload catalogue items through T130 (`operationType` 101 and 102). `Goods.List` reads the registered catalogue through T127 so later invoice lines can match goods code, name, unit, price, and tax flags. `Goods.ByCode` reads enabled goods units through T144. Stock maintain, stock quantity, and stock transfer calls are not included.
 
 `Call` remains available for interface codes that do not yet have a typed method.
 

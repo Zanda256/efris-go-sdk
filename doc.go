@@ -7,6 +7,8 @@
 // T104 supplies the AES session key.
 //
 // Setup uses ServerTime (T101), RefreshAESKey (T104), and Login (T103).
-// Dictionary.Get (T115) and Lookups.Taxpayer (T119) reuse Call. Invoice,
-// goods, credit-note, and stock APIs are not included yet.
+// Dictionary.Get (T115) and Lookups.Taxpayer (T119) reuse Call.
+// Goods.Register and Goods.Update (T130), Goods.List (T127), and
+// Goods.ByCode (T144) maintain the catalogue later invoice lines match.
+// Invoice, credit-note, and stock APIs are not included yet.
 package efris
