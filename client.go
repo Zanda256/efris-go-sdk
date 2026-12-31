@@ -87,6 +87,8 @@ type Client struct {
 	Lookups *LookupService
 	// Goods registers, updates, and looks up catalogue items. Methods reuse Call.
 	Goods *GoodsService
+	// Stock reads quantities and maintains inventory after goods are registered.
+	Stock *StockService
 
 	mu          sync.Mutex
 	aesKey      []byte
@@ -152,6 +154,7 @@ func New(cfg Config) (*Client, error) {
 	c.Dictionary = &DictionaryService{client: c}
 	c.Lookups = &LookupService{client: c}
 	c.Goods = &GoodsService{client: c}
+	c.Stock = &StockService{client: c}
 	return c, nil
 }
 

@@ -1,0 +1,12 @@
+[
+  {
+    "commodityGoodsId": "287700992426868373",
+    "goodsCode": "ITEM001",
+    "measureUnit": "101",
+    "quantity": "100",
+    "unitPrice": "6999",
+    "remarks": "opening stock",
+    "returnCode": "00",
+    "returnMessage": "SUCCESS"
+  }
+]
