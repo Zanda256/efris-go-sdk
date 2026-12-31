@@ -5,4 +5,8 @@
 // users)" version 24.0.1. Direct online mode is implemented: the caller
 // supplies the registered RSA private key, the client signs requests, and
 // T104 supplies the AES session key.
+//
+// Setup uses ServerTime (T101), RefreshAESKey (T104), and Login (T103).
+// Dictionary.Get (T115) and Lookups.Taxpayer (T119) reuse Call. Invoice,
+// goods, credit-note, and stock APIs are not included yet.
 package efris

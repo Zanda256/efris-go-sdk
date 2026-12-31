@@ -1,0 +1,85 @@
+{
+  "creditNoteMaximumInvoicingDays": {
+    "value": "90",
+    "name": "Credit Note Maximum Invoicing days"
+  },
+  "currencyType": [
+    {
+      "value": "101",
+      "name": "UGX",
+      "description": "Shilling"
+    },
+    {
+      "value": "102",
+      "name": "USD"
+    }
+  ],
+  "creditNoteValuePercentLimit": {
+    "value": "0.6",
+    "name": "credit Note Value Percent Limit"
+  },
+  "rateUnit": [
+    {
+      "value": "101",
+      "name": "per stick"
+    },
+    {
+      "value": "102",
+      "name": "per litre"
+    }
+  ],
+  "format": {
+    "dateFormat": "dd/MM/yyyy",
+    "timeFormat": "dd/MM/yyyy HH:mm:ss"
+  },
+  "sector": [
+    {
+      "code": "123",
+      "name": "Cigarettes",
+      "parentClass": "0",
+      "requiredFill": "0"
+    }
+  ],
+  "payWay": [
+    {
+      "value": "101",
+      "name": "Credit"
+    },
+    {
+      "value": "102",
+      "name": "Cash"
+    }
+  ],
+  "countryCode": [
+    {
+      "value": "UG",
+      "name": "Uganda"
+    }
+  ],
+  "customsPackUnitList": [
+    {
+      "value": "101",
+      "name": "per stick",
+      "validPeriodFrom": "2021/08/17",
+      "periodTo": "2021/08/31"
+    }
+  ],
+  "customsPieceUnitList": [
+    {
+      "value": "101",
+      "name": "per stick",
+      "validPeriodFrom": "2021/08/17",
+      "periodTo": "2021/08/31"
+    }
+  ],
+  "deliveryTerms": [
+    {
+      "value": "CFR",
+      "name": "Cost and Freight"
+    },
+    {
+      "value": "CIF",
+      "name": "Cost Insurance and Freight"
+    }
+  ]
+}
