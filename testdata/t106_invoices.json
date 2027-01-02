@@ -1,0 +1,35 @@
+{
+  "page": {
+    "pageNo": "1",
+    "pageSize": "10",
+    "totalSize": "1",
+    "pageCount": "1"
+  },
+  "records": [
+    {
+      "id": "159078217852531032",
+      "invoiceNo": "322000150744",
+      "oriInvoiceId": "",
+      "oriInvoiceNo": "",
+      "issuedDate": "30/12/2026 18:00:00",
+      "buyerTin": "1000000002",
+      "buyerLegalName": "Test Buyer Ltd",
+      "buyerNinBrn": "",
+      "currency": "UGX",
+      "grossAmount": "2360.00",
+      "taxAmount": "360.00",
+      "dataSource": "103",
+      "isInvalid": "0",
+      "isRefund": "0",
+      "invoiceType": "1",
+      "invoiceKind": "1",
+      "invoiceIndustryCode": "101",
+      "branchName": "Main Branch",
+      "deviceNo": "DEV-1",
+      "uploadingTime": "30/12/2026 18:00:01",
+      "referenceNo": "REF-0001",
+      "operator": "cashier",
+      "userName": "admin"
+    }
+  ]
+}

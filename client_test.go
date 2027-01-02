@@ -32,6 +32,8 @@ type fakeURA struct {
 	lastEnv      map[string]Envelope
 	lastTaxpayer map[string]string
 	gzipT115     bool
+	// responses overrides the encrypted response for an interface code.
+	responses map[string][]byte
 }
 
 func newFakeURA(t *testing.T) *fakeURA {
@@ -46,6 +48,7 @@ func newFakeURA(t *testing.T) *fakeURA {
 		lastEnv:      map[string]Envelope{},
 		lastTaxpayer: map[string]string{},
 		gzipT115:     true,
+		responses:    map[string][]byte{},
 	}
 }
 
@@ -90,6 +93,7 @@ func (f *fakeURA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.failRet[code] = rets[1:]
 	}
 	aesKey := append([]byte(nil), f.aesKey...)
+	override, overridden := f.responses[code]
 	now := f.now
 	f.mu.Unlock()
 
@@ -112,6 +116,19 @@ func (f *fakeURA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if env.GlobalInfo.AppID != "AP04" || env.GlobalInfo.TIN == "" || env.GlobalInfo.DeviceNo == "" {
 		writeReturn(w, code, "05", "AppID error")
+		return
+	}
+
+	if overridden {
+		if env.Data.DataDescription.CodeType != codeTypeCipher {
+			writeReturn(w, code, "03", "request must be encrypted")
+			return
+		}
+		if _, err := decryptRequest(env, aesKey); err != nil {
+			writeReturn(w, code, "03", "White box decryption failed")
+			return
+		}
+		writeEncrypted(w, code, aesKey, override)
 		return
 	}
 

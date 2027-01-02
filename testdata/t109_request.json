@@ -1,0 +1,90 @@
+{
+  "sellerDetails": {
+    "tin": "1000000001",
+    "ninBrn": "80020000000001",
+    "legalName": "Test Seller Ltd",
+    "businessName": "Test Seller",
+    "address": "Kampala",
+    "mobilePhone": "0772000000",
+    "emailAddress": "seller@example.com",
+    "placeOfBusiness": "Nakawa",
+    "referenceNo": "REF-0001",
+    "branchId": "207300908813650312",
+    "isCheckReferenceNo": "1"
+  },
+  "basicInformation": {
+    "deviceNo": "DEV-1",
+    "issuedDate": "2026-12-30 18:00:00",
+    "operator": "cashier",
+    "currency": "UGX",
+    "invoiceType": "1",
+    "invoiceKind": "1",
+    "dataSource": "103",
+    "invoiceIndustryCode": "101"
+  },
+  "buyerDetails": {
+    "buyerTin": "1000000002",
+    "buyerLegalName": "Test Buyer Ltd",
+    "buyerType": "0",
+    "buyerReferenceNo": "PO-7"
+  },
+  "goodsDetails": [
+    {
+      "item": "Test Apple",
+      "itemCode": "ITEM001",
+      "qty": "2.50000000",
+      "unitOfMeasure": "101",
+      "unitPrice": "1180.00",
+      "total": "2950.00",
+      "taxRate": "0.18",
+      "tax": "450.00",
+      "discountTotal": "-590.00",
+      "discountTaxRate": "0.18",
+      "orderNumber": "0",
+      "discountFlag": "1",
+      "deemedFlag": "2",
+      "exciseFlag": "2",
+      "goodsCategoryId": "10111301",
+      "goodsCategoryName": "Apples",
+      "vatApplicableFlag": "1"
+    },
+    {
+      "item": "Test Apple (discount)",
+      "itemCode": "ITEM001",
+      "total": "-590.00",
+      "taxRate": "0.18",
+      "tax": "-90.00",
+      "orderNumber": "1",
+      "discountFlag": "0",
+      "deemedFlag": "2",
+      "exciseFlag": "2",
+      "goodsCategoryId": "10111301",
+      "goodsCategoryName": "Apples"
+    }
+  ],
+  "taxDetails": [
+    {
+      "taxCategoryCode": "01",
+      "netAmount": "2000.00",
+      "taxRate": "0.18",
+      "taxAmount": "360.00",
+      "grossAmount": "2360.00",
+      "taxRateName": "18%"
+    }
+  ],
+  "summary": {
+    "netAmount": "2000.00",
+    "taxAmount": "360.00",
+    "grossAmount": "2360.00",
+    "itemCount": "1",
+    "modeCode": "1",
+    "remarks": "Test sale"
+  },
+  "payWay": [
+    {
+      "paymentMode": "102",
+      "paymentAmount": "2360.00",
+      "orderNumber": "a"
+    }
+  ]
+}
