@@ -2,7 +2,7 @@
 
 Go client for the Uganda Revenue Authority Electronic Fiscal Receipting and Invoicing Solution (EFRIS) system-to-system API.
 
-This module implements the transport slice, setup and lookup calls, and the goods catalogue: request envelope, signing, AES/RSA codec, T101 server time, T104 AES key setup and refresh, T103 login, T115 dictionary, T119 taxpayer lookup, T130 goods registration and update, T127 goods inquiry, T144 goods lookup by code, and a generic `Call` for other interface codes. Typed invoice, credit-note, and stock APIs are not included yet.
+This module implements the transport slice, setup and lookup calls, the goods catalogue, and stock quantity and maintenance: request envelope, signing, AES/RSA codec, T101 server time, T104 AES key setup and refresh, T103 login, T115 dictionary, T119 taxpayer lookup, T130 goods registration and update, T127 goods inquiry, T144 goods lookup by code, T128 stock quantity, T131 stock maintain, and a generic `Call` for other interface codes. Typed invoice and credit-note APIs are not included yet.
 
 Compatibility is pinned to URA **API Documentation (for system to system users) version 24.0.1**.
 
@@ -99,6 +99,25 @@ func main() {
 		panic(err)
 	}
 	fmt.Println(units[0].MeasureUnit)
+
+	if _, err := client.Stock.Increase(ctx, efris.StockHeader{
+		SupplierName: "Test Supplier",
+		StockInType:  "102",
+		StockInDate:  "2026-12-30",
+	}, []efris.StockItem{{
+		GoodsCode:   "ITEM001",
+		MeasureUnit: "101",
+		Quantity:    "100",
+		UnitPrice:   "6999",
+	}}); err != nil { // T131
+		panic(err)
+	}
+
+	qty, err := client.Stock.Quantity(ctx, efris.StockQuery{ID: page.Records[0].ID}) // T128
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(qty.Stock, qty.StockPrewarning)
 }
 ```
 
@@ -108,7 +127,9 @@ func main() {
 
 URA's direct-mode order is T101, T104, T103, then T115. `ServerTime` and `RefreshAESKey` already cover T101 and T104. `Login` is the remaining setup call: it returns the signed-in taxpayer, device limits, and dictionary versions, and later envelopes send the taxpayer id from that response. URA marks T103 as optional for later transactions. `Dictionary.Get` returns currencies, units, payment modes, and the other T115 lists. `Lookups.Taxpayer` queries a TIN or NIN/BRN. Public methods are grouped by that job; interface codes stay in these docs, logs, and errors.
 
-`Goods.Register` and `Goods.Update` upload catalogue items through T130 (`operationType` 101 and 102). `Goods.List` reads the registered catalogue through T127 so later invoice lines can match goods code, name, unit, price, and tax flags. `Goods.ByCode` reads enabled goods units through T144. Stock maintain, stock quantity, and stock transfer calls are not included.
+`Goods.Register` and `Goods.Update` upload catalogue items through T130 (`operationType` 101 and 102). `Goods.List` reads the registered catalogue through T127 so later invoice lines can match goods code, name, unit, price, and tax flags. `Goods.ByCode` reads enabled goods units through T144.
+
+`Stock.Increase` and `Stock.Reduce` maintain inventory through T131 (`operationType` 101 and 102) after goods are registered. Increase uses stock-in type 101 import, 102 local purchase, 103 manufacture or assembling, or 104 opening stock. Reduce uses adjust type 101 expired, 102 damaged, 103 personal use, 104 others, or 105 raw materials. `Stock.Quantity` reads the current quantity and prewarning level through T128 using the goods id from `Goods.List`. Public methods stay grouped by that job; interface codes remain in these docs, logs, and errors.
 
 `Call` remains available for interface codes that do not yet have a typed method.
 

@@ -10,5 +10,7 @@
 // Dictionary.Get (T115) and Lookups.Taxpayer (T119) reuse Call.
 // Goods.Register and Goods.Update (T130), Goods.List (T127), and
 // Goods.ByCode (T144) maintain the catalogue later invoice lines match.
-// Invoice, credit-note, and stock APIs are not included yet.
+// Stock.Quantity (T128), Stock.Increase, and Stock.Reduce (T131) stock
+// those goods before invoices. Invoice and credit-note APIs are not
+// included yet.
 package efris

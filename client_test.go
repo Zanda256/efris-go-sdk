@@ -220,6 +220,52 @@ func (f *fakeURA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeEncrypted(w, code, aesKey, json.RawMessage(mustFixture(f.t, "testdata/t144_goods_units.json")))
+	case "T128":
+		plain, err := decryptRequest(env, aesKey)
+		if err != nil {
+			writeReturn(w, code, "03", "White box decryption failed")
+			return
+		}
+		var req StockQuery
+		_ = json.Unmarshal(plain, &req)
+		if strings.TrimSpace(req.ID) == "" {
+			writeReturn(w, code, "2881", "id:cannot be empty!")
+			return
+		}
+		writeEncrypted(w, code, aesKey, json.RawMessage(mustFixture(f.t, "testdata/t128_stock.json")))
+	case "T131":
+		plain, err := decryptRequest(env, aesKey)
+		if err != nil {
+			writeReturn(w, code, "03", "White box decryption failed")
+			return
+		}
+		var req StockMaintain
+		if err := json.Unmarshal(plain, &req); err != nil || len(req.GoodsStockInItem) == 0 {
+			writeReturn(w, code, "08", "Data content cannot be empty")
+			return
+		}
+		if req.GoodsStockInItem[0].GoodsCode == "EMPTY" {
+			writeEncrypted(w, code, aesKey, json.RawMessage([]byte{}))
+			return
+		}
+		if req.GoodsStockInItem[0].GoodsCode == "FAILITEM" {
+			failed := json.RawMessage(`[{"commodityGoodsId":"287700992426868373","goodsCode":"FAILITEM","measureUnit":"101","quantity":"100","unitPrice":"6999","returnCode":"601","returnMessage":"MeasureUnit:Invalid field value!"}]`)
+			writeEncrypted(w, code, aesKey, failed)
+			return
+		}
+		raw := mustFixture(f.t, "testdata/t131_maintain.json")
+		var body []map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if len(body) > 0 {
+			body[0]["goodsCode"] = req.GoodsStockInItem[0].GoodsCode
+			body[0]["commodityGoodsId"] = req.GoodsStockInItem[0].CommodityGoodsID
+			body[0]["quantity"] = req.GoodsStockInItem[0].Quantity
+			body[0]["unitPrice"] = req.GoodsStockInItem[0].UnitPrice
+		}
+		writeEncrypted(w, code, aesKey, body)
 	case "T115":
 		if env.Data.DataDescription.CodeType != codeTypePlain {
 			writeReturn(w, code, "03", "T115 request must be unencrypted")
