@@ -89,6 +89,8 @@ type Client struct {
 	Goods *GoodsService
 	// Stock reads quantities and maintains inventory after goods are registered.
 	Stock *StockService
+	// Invoices issues and reads invoices and receipts. Methods reuse Call.
+	Invoices *InvoicesService
 
 	mu          sync.Mutex
 	aesKey      []byte
@@ -155,6 +157,7 @@ func New(cfg Config) (*Client, error) {
 	c.Lookups = &LookupService{client: c}
 	c.Goods = &GoodsService{client: c}
 	c.Stock = &StockService{client: c}
+	c.Invoices = &InvoicesService{client: c}
 	return c, nil
 }
 

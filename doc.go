@@ -11,6 +11,11 @@
 // Goods.Register and Goods.Update (T130), Goods.List (T127), and
 // Goods.ByCode (T144) maintain the catalogue later invoice lines match.
 // Stock.Quantity (T128), Stock.Increase, and Stock.Reduce (T131) stock
-// those goods before invoices. Invoice and credit-note APIs are not
-// included yet.
+// those goods before invoices.
+//
+// Invoices.Issue (T109) uploads one online invoice, receipt, or debit note.
+// Invoices.List (T106) and Invoices.Details (T108) read issued documents.
+// Callers compute line totals, tax details, and summary amounts, and pass
+// them as exact decimal strings. Issue is never retried after a timeout or
+// HTTP 5xx. Credit-note APIs and batch upload are not included yet.
 package efris

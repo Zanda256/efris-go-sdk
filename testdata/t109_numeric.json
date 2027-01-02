@@ -1,0 +1,9 @@
+{
+  "sellerDetails": {"tin": "1000000001", "legalName": "Test Seller Ltd", "emailAddress": "seller@example.com"},
+  "basicInformation": {"invoiceId": "159078217852531033", "invoiceNo": "322000150745", "currency": "UGX", "currencyRate": null},
+  "buyerDetails": {"buyerType": "1"},
+  "goodsDetails": [{"item": "Test Apple", "qty": 1.00000001, "unitPrice": 0.10, "total": 123456789012.3456, "tax": 0, "orderNumber": 0}],
+  "taxDetails": [{"taxCategoryCode": "02", "netAmount": 9999999999999999.9999, "taxRate": 0, "taxAmount": 0.00, "grossAmount": 9999999999999999.9999}],
+  "summary": {"netAmount": 9999999999999999.9999, "taxAmount": 0.00, "grossAmount": "9999999999999999.9999", "itemCount": 1, "modeCode": "1"},
+  "existInvoiceList": [{"invoiceNo": "322000150744", "antifakeCode": "31359767222004350398", "qrCode": "qr"}]
+}
